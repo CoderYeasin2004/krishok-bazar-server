@@ -19,4 +19,4 @@ export interface Crop {
   createdAt: Date;
 }
 
-const cropColection = db.collection<Crop>("crops");
+export const cropCollection = db.collection<Crop>("crops");
