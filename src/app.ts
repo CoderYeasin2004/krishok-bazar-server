@@ -11,7 +11,5 @@ app.get('/', (req: Request, res: Response) => {
   res.send('krishok bazar is open!');
 });
 
-
-
-
 export default app;
+

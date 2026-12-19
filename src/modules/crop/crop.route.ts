@@ -5,4 +5,3 @@ export const cropRouter = express.Router();
 cropRouter.get('/', getAllCrops);
 
 
-// mount the router on an app
