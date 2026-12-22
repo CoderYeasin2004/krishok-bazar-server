@@ -1,0 +1,127 @@
+import { ObjectId, type Filter, type WithId } from "mongodb";
+import { db } from "../../config/db.ts";
+import {
+  cropCollection,
+  type Crop,
+} from "../crop/crop.model.ts";
+import { userCollection, type User } from "../user/user.model.ts";
+import {
+  batchCollection,
+  type Batch,
+  type NewBatch,
+} from "./batch.model.ts";
+
+const orderCollection = db.collection("orders");
+
+export type BatchUpdate = Partial<
+  Pick<
+    Batch,
+    | "cropId"
+    | "cropName"
+    | "category"
+    | "totalKg"
+    | "availableKg"
+    | "pricePerKg"
+    | "harvestDate"
+  >
+>;
+
+export const findOperatorById = async (
+  id: string
+): Promise<WithId<User> | null> => {
+  const filter: Filter<User> = /^[0-9a-fA-F]{24}$/.test(id)
+    ? { $or: [{ _id: new ObjectId(id) }, { id }] }
+    : { id };
+
+  return userCollection.findOne(filter, {
+    projection: {
+      _id: 1,
+      id: 1,
+      name: 1,
+      email: 1,
+      role: 1,
+      isVerified: 1,
+      farmName: 1,
+    },
+  });
+};
+
+export const getOperatorIdCandidates = (
+  operator: WithId<User>
+): (ObjectId | string)[] => {
+  const ids: (ObjectId | string)[] = [];
+
+  if (operator._id) {
+    ids.push(operator._id, operator._id.toString());
+  }
+
+  if (operator.id) {
+    ids.push(operator.id);
+  }
+
+  return ids;
+};
+
+export const findCropById = async (
+  id: ObjectId
+): Promise<WithId<Crop> | null> => {
+  return cropCollection.findOne({ _id: id });
+};
+
+export const createBatch = async (
+  batch: NewBatch
+): Promise<WithId<Batch>> => {
+  const document: Batch = {
+    ...batch,
+    createdAt: new Date(),
+  };
+
+  const result = await batchCollection.insertOne(document);
+
+  return { ...document, _id: result.insertedId };
+};
+
+export const findBatchesByOperator = async (
+  operatorIds: (ObjectId | string)[]
+): Promise<WithId<Batch>[]> => {
+  return batchCollection
+    .find({ operatorId: { $in: operatorIds } })
+    .sort({ createdAt: -1 })
+    .toArray();
+};
+
+export const findBatchByIdAndOperator = async (
+  id: ObjectId,
+  operatorIds: (ObjectId | string)[]
+): Promise<WithId<Batch> | null> => {
+  return batchCollection.findOne({
+    _id: id,
+    operatorId: { $in: operatorIds },
+  });
+};
+
+export const updateBatch = async (
+  id: ObjectId,
+  updates: BatchUpdate
+): Promise<WithId<Batch> | null> => {
+  return batchCollection.findOneAndUpdate(
+    { _id: id },
+    { $set: { ...updates, updatedAt: new Date() } },
+    { returnDocument: "after" }
+  );
+};
+
+export const hasConfirmedOrders = async (batchId: ObjectId): Promise<boolean> => {
+  const count = await orderCollection.countDocuments({
+    $or: [{ batchId }, { batchId: batchId.toString() }],
+    status: "confirmed",
+  });
+
+  return count > 0;
+};
+
+export const deleteBatch = async (id: ObjectId): Promise<boolean> => {
+  const result = await batchCollection.deleteOne({ _id: id });
+
+  return result.deletedCount > 0;
+};
