@@ -8,6 +8,7 @@ import { userCollection, type User } from "../user/user.model.ts";
 import {
   batchCollection,
   type Batch,
+  type BatchStatus,
   type NewBatch,
 } from "./batch.model.ts";
 
@@ -111,9 +112,73 @@ export const updateBatch = async (
   );
 };
 
+export const updateBatchStatus = async (
+  id: ObjectId,
+  status: BatchStatus
+): Promise<WithId<Batch> | null> => {
+  return batchCollection.findOneAndUpdate(
+    { _id: id },
+    { $set: { status, updatedAt: new Date() } },
+    { returnDocument: "after" }
+  );
+};
+
+const buildBatchOrderFilter = (batchId: ObjectId) => ({
+  $or: [{ batchId }, { batchId: batchId.toString() }],
+});
+
+export const syncOrdersWithBatchStatus = async (
+  batchId: ObjectId,
+  status: BatchStatus
+): Promise<number> => {
+  const batchFilter = buildBatchOrderFilter(batchId);
+  const updatedAt = new Date();
+
+  if (status === "dispatched") {
+    const result = await orderCollection.updateMany(
+      { ...batchFilter, status: "confirmed" },
+      { $set: { status: "dispatched", updatedAt } }
+    );
+    return result.modifiedCount;
+  }
+
+  if (status === "delivered") {
+    const result = await orderCollection.updateMany(
+      { ...batchFilter, status: "dispatched" },
+      { $set: { status: "delivered", updatedAt } }
+    );
+    return result.modifiedCount;
+  }
+
+  if (status === "cancelled") {
+    const result = await orderCollection.updateMany(
+      { ...batchFilter, status: "confirmed" },
+      {
+        $set: {
+          status: "cancelled",
+          paymentStatus: "refund_pending",
+          updatedAt,
+        },
+      }
+    );
+    return result.modifiedCount;
+  }
+
+  return 0;
+};
+
+export const findOrdersByBatchId = async (
+  batchId: ObjectId
+): Promise<Record<string, unknown>[]> => {
+  return orderCollection
+    .find(buildBatchOrderFilter(batchId))
+    .sort({ createdAt: -1 })
+    .toArray();
+};
+
 export const hasConfirmedOrders = async (batchId: ObjectId): Promise<boolean> => {
   const count = await orderCollection.countDocuments({
-    $or: [{ batchId }, { batchId: batchId.toString() }],
+    ...buildBatchOrderFilter(batchId),
     status: "confirmed",
   });
 

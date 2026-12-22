@@ -2,9 +2,28 @@ import { ObjectId } from "mongodb";
 import { db } from "../../config/db.ts";
 import type { CropCategory } from "../crop/crop.model.ts";
 
-export const BATCH_STATUSES = ["open", "closed", "sold_out"] as const;
+export const BATCH_STATUSES = [
+  "open",
+  "dispatched",
+  "delivered",
+  "cancelled",
+  "closed",
+  "sold_out",
+] as const;
 
 export type BatchStatus = (typeof BATCH_STATUSES)[number];
+
+export const BATCH_STATUS_TRANSITIONS: Record<
+  BatchStatus,
+  readonly BatchStatus[]
+> = {
+  open: ["dispatched", "cancelled"],
+  dispatched: ["delivered"],
+  delivered: [],
+  cancelled: [],
+  closed: [],
+  sold_out: [],
+};
 
 export interface Batch {
   _id?: ObjectId;

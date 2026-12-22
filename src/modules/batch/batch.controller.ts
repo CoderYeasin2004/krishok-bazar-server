@@ -1,7 +1,12 @@
 import type { Request, Response } from "express";
 import { ObjectId, type WithId } from "mongodb";
 import type { User } from "../user/user.model.ts";
-import type { NewBatch } from "./batch.model.ts";
+import {
+  BATCH_STATUSES,
+  BATCH_STATUS_TRANSITIONS,
+  type BatchStatus,
+  type NewBatch,
+} from "./batch.model.ts";
 import * as batchService from "./batch.service.ts";
 
 // Authentication middleware (handled separately) is expected to populate
@@ -49,6 +54,10 @@ const isNonEmptyString = (value: unknown): value is string =>
 const isPositiveFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
 
+const isBatchStatus = (value: unknown): value is BatchStatus =>
+  typeof value === "string" &&
+  BATCH_STATUSES.includes(value as BatchStatus);
+
 const parseDate = (value: unknown): Date | null => {
   if (typeof value !== "string" && !(value instanceof Date)) {
     return null;
@@ -57,6 +66,37 @@ const parseDate = (value: unknown): Date | null => {
   const date = value instanceof Date ? value : new Date(value);
 
   return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const firstString = (...values: unknown[]): string => {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value;
+    }
+  }
+
+  return "";
+};
+
+const firstNumber = (...values: unknown[]): number => {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return value;
+    }
+
+    if (
+      typeof value === "string" &&
+      value.trim().length > 0 &&
+      Number.isFinite(Number(value))
+    ) {
+      return Number(value);
+    }
+  }
+
+  return 0;
 };
 
 const requireVerifiedOperator = async (
@@ -402,6 +442,181 @@ const updateBatch = async (req: Request, res: Response) => {
   }
 };
 
+const updateBatchStatus = async (req: Request, res: Response) => {
+  try {
+    const operator = await requireVerifiedOperator(req, res);
+
+    if (!operator) {
+      return;
+    }
+
+    const id = parseObjectId(req.params.id);
+
+    if (!id) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid batch id.",
+      });
+    }
+
+    const nextStatus = req.body?.status;
+
+    if (!isBatchStatus(nextStatus)) {
+      return res.status(400).send({
+        success: false,
+        message: `Invalid status. Allowed statuses: ${BATCH_STATUSES.join(", ")}.`,
+      });
+    }
+
+    const operatorIds = batchService.getOperatorIdCandidates(operator);
+    const existing = await batchService.findBatchByIdAndOperator(
+      id,
+      operatorIds
+    );
+
+    if (!existing) {
+      return res.status(404).send({
+        success: false,
+        message: "Batch not found",
+      });
+    }
+
+    if (!BATCH_STATUS_TRANSITIONS[existing.status].includes(nextStatus)) {
+      return res.status(409).send({
+        success: false,
+        message: `Cannot change batch status from "${existing.status}" to "${nextStatus}".`,
+      });
+    }
+
+    const batch = await batchService.updateBatchStatus(id, nextStatus);
+
+    if (!batch) {
+      return res.status(404).send({
+        success: false,
+        message: "Batch not found",
+      });
+    }
+
+    await batchService.syncOrdersWithBatchStatus(id, nextStatus);
+
+    return res.status(200).send({
+      success: true,
+      message: `Batch status updated to ${nextStatus} successfully`,
+      data: batch,
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Failed to update batch status",
+    });
+  }
+};
+
+const getBatchOrders = async (req: Request, res: Response) => {
+  try {
+    const operator = await requireVerifiedOperator(req, res);
+
+    if (!operator) {
+      return;
+    }
+
+    const id = parseObjectId(req.params.id);
+
+    if (!id) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid batch id.",
+      });
+    }
+
+    const operatorIds = batchService.getOperatorIdCandidates(operator);
+    const batch = await batchService.findBatchByIdAndOperator(
+      id,
+      operatorIds
+    );
+
+    if (!batch) {
+      return res.status(404).send({
+        success: false,
+        message: "Batch not found",
+      });
+    }
+
+    const rawOrders = await batchService.findOrdersByBatchId(id);
+
+    const orders = rawOrders.map((order) => {
+      const buyer = isRecord(order.buyer) ? order.buyer : undefined;
+
+      return {
+        _id: order._id,
+        buyerName: firstString(
+          order.buyerName,
+          order.customerName,
+          buyer?.name
+        ),
+        buyerPhone: firstString(
+          order.buyerPhone,
+          order.phone,
+          order.customerPhone,
+          buyer?.phone
+        ),
+        deliveryAddress: firstString(
+          order.deliveryAddress,
+          order.address,
+          order.shippingAddress,
+          buyer?.address
+        ),
+        district: firstString(
+          order.district,
+          order.deliveryDistrict,
+          buyer?.district
+        ),
+        quantity: firstNumber(order.quantityKg, order.quantity, order.kg),
+        amount: firstNumber(
+          order.amount,
+          order.totalAmount,
+          order.totalPrice
+        ),
+        orderStatus: firstString(order.orderStatus, order.status, "pending"),
+        paymentStatus: firstString(order.paymentStatus, "pending"),
+        createdAt: order.createdAt,
+      };
+    });
+
+    const summary = orders.reduce(
+      (acc, order) => {
+        if (order.orderStatus === "cancelled") {
+          return acc;
+        }
+
+        acc.kgSold += order.quantity;
+        acc.revenue += order.amount;
+
+        return acc;
+      },
+      {
+        totalOrders: orders.length,
+        kgSold: 0,
+        kgLeft: batch.availableKg,
+        revenue: 0,
+      }
+    );
+
+    return res.status(200).send({
+      success: true,
+      data: {
+        orders,
+        summary,
+      },
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Failed to fetch batch orders",
+    });
+  }
+};
+
 const deleteBatch = async (req: Request, res: Response) => {
   try {
     const operator = await requireVerifiedOperator(req, res);
@@ -467,5 +682,7 @@ export {
   getOperatorBatches,
   getBatchById,
   updateBatch,
+  updateBatchStatus,
+  getBatchOrders,
   deleteBatch,
 };
