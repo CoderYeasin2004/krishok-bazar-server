@@ -43,6 +43,25 @@ export interface PublicBatch {
   imageUrl: string | null;
 }
 
+export interface PublicBatchDetails {
+  _id: ObjectId;
+  title: string;
+  description: string | null;
+  image: string | null;
+  cropName: string;
+  category: Batch["category"];
+  district: string | null;
+  harvestDate: Date | null;
+  totalKg: number;
+  availableKg: number;
+  pricePerKg: number;
+  minOrderKg: number | null;
+  deliveryCharge: number | null;
+  operatorName: string;
+  farmName: string;
+  createdAt: Date | null;
+}
+
 export const findOperatorById = async (
   id: string
 ): Promise<WithId<User> | null> => {
@@ -183,6 +202,198 @@ export const findPublicBatches = async (): Promise<PublicBatch[]> => {
       },
     ])
     .toArray();
+};
+
+export const findPublicBatchById = async (
+  id: ObjectId
+): Promise<PublicBatchDetails | null> => {
+  const [batch] = await batchCollection
+    .aggregate<PublicBatchDetails>([
+      {
+        $match: {
+          _id: id,
+          status: "open",
+          availableKg: { $gt: 0 },
+        },
+      },
+      {
+        $limit: 1,
+      },
+      {
+        $lookup: {
+          from: "crops",
+          let: { cropId: "$cropId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $or: [
+                    { $eq: ["$_id", "$$cropId"] },
+                    {
+                      $eq: [
+                        { $toString: "$_id" },
+                        {
+                          $cond: [
+                            { $eq: [{ $type: "$$cropId" }, "objectId"] },
+                            { $toString: "$$cropId" },
+                            "$$cropId",
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                name: 1,
+                category: 1,
+                image: 1,
+                description: 1,
+              },
+            },
+          ],
+          as: "crop",
+        },
+      },
+      {
+        $lookup: {
+          from: "users",
+          let: { operatorId: "$operatorId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $or: [
+                    { $eq: ["$_id", "$$operatorId"] },
+                    { $eq: ["$id", "$$operatorId"] },
+                    {
+                      $eq: [
+                        { $toString: "$_id" },
+                        {
+                          $cond: [
+                            { $eq: [{ $type: "$$operatorId" }, "objectId"] },
+                            { $toString: "$$operatorId" },
+                            "$$operatorId",
+                          ],
+                        },
+                      ],
+                    },
+                    {
+                      $eq: [
+                        "$id",
+                        {
+                          $cond: [
+                            { $eq: [{ $type: "$$operatorId" }, "objectId"] },
+                            { $toString: "$$operatorId" },
+                            "$$operatorId",
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                district: 1,
+              },
+            },
+          ],
+          as: "operator",
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          title: {
+            $ifNull: [
+              "$title",
+              {
+                $ifNull: [
+                  "$cropName",
+                  {
+                    $ifNull: [
+                      { $arrayElemAt: ["$crop.name", 0] },
+                      "",
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          description: {
+            $ifNull: [
+              "$description",
+              {
+                $ifNull: [
+                  { $arrayElemAt: ["$crop.description", 0] },
+                  null,
+                ],
+              },
+            ],
+          },
+          image: {
+            $ifNull: [
+              "$image",
+              {
+                $ifNull: [
+                  { $arrayElemAt: ["$crop.image", 0] },
+                  null,
+                ],
+              },
+            ],
+          },
+          cropName: {
+            $ifNull: [
+              "$cropName",
+              {
+                $ifNull: [
+                  { $arrayElemAt: ["$crop.name", 0] },
+                  "",
+                ],
+              },
+            ],
+          },
+          category: {
+            $ifNull: [
+              "$category",
+              {
+                $ifNull: [
+                  { $arrayElemAt: ["$crop.category", 0] },
+                  "",
+                ],
+              },
+            ],
+          },
+          district: {
+            $ifNull: [
+              "$district",
+              {
+                $ifNull: [
+                  { $arrayElemAt: ["$operator.district", 0] },
+                  null,
+                ],
+              },
+            ],
+          },
+          harvestDate: 1,
+          totalKg: 1,
+          availableKg: 1,
+          pricePerKg: 1,
+          minOrderKg: { $ifNull: ["$minOrderKg", null] },
+          deliveryCharge: { $ifNull: ["$deliveryCharge", null] },
+          operatorName: { $ifNull: ["$operatorName", ""] },
+          farmName: { $ifNull: ["$farmName", ""] },
+          createdAt: 1,
+        },
+      },
+    ])
+    .toArray();
+
+  return batch ?? null;
 };
 
 export const findBatchByIdAndOperator = async (

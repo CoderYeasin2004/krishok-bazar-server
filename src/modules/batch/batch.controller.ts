@@ -273,6 +273,38 @@ const getPublicBatches = async (_req: Request, res: Response) => {
   }
 };
 
+const getPublicBatchById = async (req: Request, res: Response) => {
+  try {
+    const id = parseObjectId(req.params.id);
+
+    if (!id) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid batch id.",
+      });
+    }
+
+    const batch = await batchService.findPublicBatchById(id);
+
+    if (!batch) {
+      return res.status(404).send({
+        success: false,
+        message: "Batch not found",
+      });
+    }
+
+    return res.status(200).send({
+      success: true,
+      data: batch,
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Failed to fetch public batch",
+    });
+  }
+};
+
 const getBatchById = async (req: Request, res: Response) => {
   try {
     const operator = await requireVerifiedOperator(req, res);
@@ -701,6 +733,7 @@ export {
   createBatch,
   getOperatorBatches,
   getPublicBatches,
+  getPublicBatchById,
   getBatchById,
   updateBatch,
   updateBatchStatus,
