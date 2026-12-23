@@ -31,7 +31,13 @@ export const findOperatorById = async (
   id: string
 ): Promise<WithId<User> | null> => {
   const filter: Filter<User> = /^[0-9a-fA-F]{24}$/.test(id)
-    ? { $or: [{ _id: new ObjectId(id) }, { id }] }
+    ? {
+        $or: [
+          { _id: new ObjectId(id) },
+          { _id: id },
+          { id },
+        ],
+      } as Filter<User>
     : { id };
 
   return userCollection.findOne(filter, {

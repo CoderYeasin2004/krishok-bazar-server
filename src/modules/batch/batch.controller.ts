@@ -39,6 +39,10 @@ const getAuthenticatedUserId = (req: Request): string | null => {
 
   const rawId = user.id ?? user._id ?? user.userId;
 
+  if (rawId instanceof ObjectId) {
+    return rawId.toHexString();
+  }
+
   if (typeof rawId !== "string") {
     return null;
   }
