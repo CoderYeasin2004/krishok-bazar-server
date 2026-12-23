@@ -27,6 +27,22 @@ export type BatchUpdate = Partial<
   >
 >;
 
+export interface PublicBatch {
+  _id: ObjectId;
+  cropId: ObjectId | string;
+  cropName: string;
+  category: Batch["category"];
+  operatorName: string;
+  farmName: string;
+  totalKg: number;
+  availableKg: number;
+  pricePerKg: number;
+  harvestDate: Date;
+  status: BatchStatus;
+  createdAt: Date;
+  imageUrl: string | null;
+}
+
 export const findOperatorById = async (
   id: string
 ): Promise<WithId<User> | null> => {
@@ -94,6 +110,78 @@ export const findBatchesByOperator = async (
   return batchCollection
     .find({ operatorId: { $in: operatorIds } })
     .sort({ createdAt: -1 })
+    .toArray();
+};
+
+export const findPublicBatches = async (): Promise<PublicBatch[]> => {
+  return batchCollection
+    .aggregate<PublicBatch>([
+      {
+        $match: {
+          status: "open",
+          availableKg: { $gt: 0 },
+        },
+      },
+      {
+        $sort: {
+          createdAt: -1,
+        },
+      },
+      {
+        $lookup: {
+          from: "crops",
+          let: { cropId: "$cropId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $or: [
+                    { $eq: ["$_id", "$$cropId"] },
+                    {
+                      $eq: [
+                        { $toString: "$_id" },
+                        {
+                          $cond: [
+                            { $eq: [{ $type: "$$cropId" }, "objectId"] },
+                            { $toString: "$$cropId" },
+                            "$$cropId",
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                image: 1,
+              },
+            },
+          ],
+          as: "crop",
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          cropId: 1,
+          cropName: 1,
+          category: 1,
+          operatorName: 1,
+          farmName: 1,
+          totalKg: 1,
+          availableKg: 1,
+          pricePerKg: 1,
+          harvestDate: 1,
+          status: 1,
+          createdAt: 1,
+          imageUrl: {
+            $ifNull: [{ $arrayElemAt: ["$crop.image", 0] }, null],
+          },
+        },
+      },
+    ])
     .toArray();
 };
 

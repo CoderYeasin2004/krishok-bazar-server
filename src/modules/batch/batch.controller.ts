@@ -257,6 +257,22 @@ const getOperatorBatches = async (req: Request, res: Response) => {
   }
 };
 
+const getPublicBatches = async (_req: Request, res: Response) => {
+  try {
+    const batches = await batchService.findPublicBatches();
+
+    return res.status(200).send({
+      success: true,
+      data: batches,
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Failed to fetch public batches",
+    });
+  }
+};
+
 const getBatchById = async (req: Request, res: Response) => {
   try {
     const operator = await requireVerifiedOperator(req, res);
@@ -684,6 +700,7 @@ const deleteBatch = async (req: Request, res: Response) => {
 export {
   createBatch,
   getOperatorBatches,
+  getPublicBatches,
   getBatchById,
   updateBatch,
   updateBatchStatus,

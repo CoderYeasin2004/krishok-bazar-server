@@ -2,6 +2,7 @@ import express from "express";
 import {
   createBatch,
   getOperatorBatches,
+  getPublicBatches,
   getBatchById,
   updateBatch,
   updateBatchStatus,
@@ -13,6 +14,7 @@ export const batchRouter = express.Router();
 
 batchRouter.post("/", createBatch);
 batchRouter.get("/", getOperatorBatches);
+batchRouter.get("/public", getPublicBatches);
 batchRouter.get("/:id", getBatchById);
 batchRouter.get("/:id/orders", getBatchOrders);
 batchRouter.patch("/:id", updateBatch);
