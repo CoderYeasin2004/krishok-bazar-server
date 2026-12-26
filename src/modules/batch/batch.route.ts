@@ -1,4 +1,5 @@
 import express from "express";
+import { verifyOperator } from "../../middleware/auth.ts";
 import {
   createBatch,
   getOperatorBatches,
@@ -13,12 +14,12 @@ import {
 
 export const batchRouter = express.Router();
 
-batchRouter.post("/", createBatch);
-batchRouter.get("/", getOperatorBatches);
 batchRouter.get("/public", getPublicBatches);
 batchRouter.get("/public/:id", getPublicBatchById);
-batchRouter.get("/:id", getBatchById);
-batchRouter.get("/:id/orders", getBatchOrders);
-batchRouter.patch("/:id", updateBatch);
-batchRouter.patch("/:id/status", updateBatchStatus);
-batchRouter.delete("/:id", deleteBatch);
+batchRouter.post("/", verifyOperator, createBatch);
+batchRouter.get("/", verifyOperator, getOperatorBatches);
+batchRouter.get("/:id", verifyOperator, getBatchById);
+batchRouter.get("/:id/orders", verifyOperator, getBatchOrders);
+batchRouter.patch("/:id", verifyOperator, updateBatch);
+batchRouter.patch("/:id/status", verifyOperator, updateBatchStatus);
+batchRouter.delete("/:id", verifyOperator, deleteBatch);

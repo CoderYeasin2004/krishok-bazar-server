@@ -1,4 +1,5 @@
 import express from "express";
+import { verifyAdmin } from "../../middleware/auth.ts";
 import {
   getAllCrops,
   getCropById,
@@ -12,7 +13,7 @@ export const cropRouter = express.Router();
 
 cropRouter.get("/", getAllCrops);
 cropRouter.get("/:id", getCropById);
-cropRouter.post("/", createCrop);
-cropRouter.patch("/:id", updateCrop);
-cropRouter.patch("/:id/status", updateCropStatus);
-cropRouter.delete("/:id", deleteCrop);
+cropRouter.post("/", verifyAdmin, createCrop);
+cropRouter.patch("/:id", verifyAdmin, updateCrop);
+cropRouter.patch("/:id/status", verifyAdmin, updateCropStatus);
+cropRouter.delete("/:id", verifyAdmin, deleteCrop);
