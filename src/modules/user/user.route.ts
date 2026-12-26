@@ -4,9 +4,9 @@ import * as userController from "./user.controller.ts";
 
 export const userRouter = Router();
 
+userRouter.patch("/me", verifyToken, userController.upload.single("profileImage"), userController.updateMyProfile);
 userRouter.get("/", verifyAdmin, userController.getAllUsers);
 userRouter.get("/:id", verifyAdmin, userController.getUserById);
 userRouter.patch("/:id/verify", verifyAdmin, userController.updateOperatorVerification);
 userRouter.patch("/:id/role", verifyAdmin, userController.updateUserRole);
 userRouter.patch('/:id/status', verifyAdmin, userController.updateUserStatus);
-userRouter.patch("/me", verifyToken, userController.upload.single("profileImage"), userController.updateMyProfile);
