@@ -1,3 +1,4 @@
+
 import type { Request, Response } from "express";
 import { ObjectId, type WithId } from "mongodb";
 import type { User } from "../user/user.model.ts";
@@ -9,8 +10,6 @@ import {
 } from "./batch.model.ts";
 import * as batchService from "./batch.service.ts";
 
-// Authentication middleware (handled separately) is expected to populate
-// req.user with the authenticated user's identifier.
 type AuthenticatedRequest = Request & {
   user?: {
     id?: unknown;
@@ -18,6 +17,8 @@ type AuthenticatedRequest = Request & {
     userId?: unknown;
   };
 };
+
+const MIN_ORDER_KG = 10;
 
 const parseObjectId = (rawId: unknown): ObjectId | null => {
   const id = String(rawId ?? "").trim();
@@ -57,6 +58,9 @@ const isNonEmptyString = (value: unknown): value is string =>
 
 const isPositiveFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
+
+const isNonNegativeFiniteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
 
 const isBatchStatus = (value: unknown): value is BatchStatus =>
   typeof value === "string" &&
@@ -164,6 +168,13 @@ const createBatch = async (req: Request, res: Response) => {
       });
     }
 
+    if (!isNonEmptyString(body.district)) {
+      return res.status(400).send({
+        success: false,
+        message: "district is required.",
+      });
+    }
+
     if (!isPositiveFiniteNumber(body.totalKg)) {
       return res.status(400).send({
         success: false,
@@ -175,6 +186,24 @@ const createBatch = async (req: Request, res: Response) => {
       return res.status(400).send({
         success: false,
         message: "pricePerKg is required and must be a positive number.",
+      });
+    }
+
+    if (
+      body.minOrderKg !== undefined &&
+      body.minOrderKg !== MIN_ORDER_KG
+    ) {
+      return res.status(400).send({
+        success: false,
+        message: `minOrderKg must be ${MIN_ORDER_KG}.`,
+      });
+    }
+
+    if (!isNonNegativeFiniteNumber(body.deliveryCharge)) {
+      return res.status(400).send({
+        success: false,
+        message:
+          "deliveryCharge is required and must be zero or a positive number.",
       });
     }
 
@@ -203,7 +232,6 @@ const createBatch = async (req: Request, res: Response) => {
       });
     }
 
-    // Derived fields are always sourced from server-side data.
     const newBatch: NewBatch = {
       cropId,
       cropName: crop.name,
@@ -212,9 +240,12 @@ const createBatch = async (req: Request, res: Response) => {
       operatorName: operator.name,
       operatorEmail: operator.email,
       farmName: operator.farmName ?? "",
+      district: body.district.trim(),
       totalKg: body.totalKg,
       availableKg: body.totalKg,
       pricePerKg: body.pricePerKg,
+      minOrderKg: MIN_ORDER_KG,
+      deliveryCharge: body.deliveryCharge,
       harvestDate,
       status: "open",
     };
@@ -227,6 +258,8 @@ const createBatch = async (req: Request, res: Response) => {
       data: batch,
     });
   } catch (error) {
+    console.error("Create batch error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to create batch",
@@ -250,6 +283,8 @@ const getOperatorBatches = async (req: Request, res: Response) => {
       data: batches,
     });
   } catch (error) {
+    console.error("Get operator batches error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to fetch batches",
@@ -257,15 +292,103 @@ const getOperatorBatches = async (req: Request, res: Response) => {
   }
 };
 
-const getPublicBatches = async (_req: Request, res: Response) => {
+const parsePositiveInt = (value: unknown, fallback: number): number | null => {
+  if (value === undefined || value === "") {
+    return fallback;
+  }
+
+  if (typeof value !== "string" || !/^\d+$/.test(value)) {
+    return null;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return null;
+  }
+
+  return parsed;
+};
+
+const parseQueryString = (value: unknown): string | undefined => {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length > 0 ? trimmed : undefined;
+};
+
+const isPublicBatchSort = (
+  value: unknown
+): value is batchService.PublicBatchSort =>
+  typeof value === "string" &&
+  batchService.PUBLIC_BATCH_SORTS.includes(
+    value as batchService.PublicBatchSort
+  );
+
+const getPublicBatches = async (req: Request, res: Response) => {
   try {
-    const batches = await batchService.findPublicBatches();
+    const page = parsePositiveInt(req.query.page, 1);
+    const limit = parsePositiveInt(
+      req.query.limit,
+      batchService.DEFAULT_PUBLIC_BATCH_LIMIT
+    );
+
+    if (page === null) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid page. It must be a positive integer.",
+      });
+    }
+
+    if (limit === null) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid limit. It must be a positive integer.",
+      });
+    }
+
+    const sortQuery = parseQueryString(req.query.sort);
+
+    if (
+      req.query.sort !== undefined &&
+      req.query.sort !== "" &&
+      !isPublicBatchSort(sortQuery)
+    ) {
+      return res.status(400).send({
+        success: false,
+        message: `Invalid sort. Allowed values: ${batchService.PUBLIC_BATCH_SORTS.join(", ")}.`,
+      });
+    }
+
+    const {
+      batches,
+      total,
+      page: currentPage,
+      totalPages,
+    } = await batchService.findPublicBatches({
+      search: parseQueryString(req.query.search),
+      category: parseQueryString(req.query.category),
+      district: parseQueryString(req.query.district),
+      sort: isPublicBatchSort(sortQuery) ? sortQuery : undefined,
+      page,
+      limit,
+    });
 
     return res.status(200).send({
       success: true,
-      data: batches,
+      data: {
+        batches,
+        total,
+        page: currentPage,
+        totalPages,
+      },
     });
   } catch (error) {
+    console.error("Get public batches error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to fetch public batches",
@@ -298,6 +421,8 @@ const getPublicBatchById = async (req: Request, res: Response) => {
       data: batch,
     });
   } catch (error) {
+    console.error("Get public batch error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to fetch public batch",
@@ -340,6 +465,8 @@ const getBatchById = async (req: Request, res: Response) => {
       data: batch,
     });
   } catch (error) {
+    console.error("Get batch by id error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to fetch batch",
@@ -387,8 +514,6 @@ const updateBatch = async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const updates: batchService.BatchUpdate = {};
 
-    // availableKg, cropName, category, operator info and status are ignored
-    // when supplied by clients; only whitelisted fields below are accepted.
     if (body.cropId !== undefined) {
       const cropId = parseObjectId(body.cropId);
 
@@ -418,6 +543,17 @@ const updateBatch = async (req: Request, res: Response) => {
       updates.cropId = cropId;
       updates.cropName = crop.name;
       updates.category = crop.category;
+    }
+
+    if (body.district !== undefined) {
+      if (!isNonEmptyString(body.district)) {
+        return res.status(400).send({
+          success: false,
+          message: "district must be a non-empty string.",
+        });
+      }
+
+      updates.district = body.district.trim();
     }
 
     if (body.totalKg !== undefined) {
@@ -450,6 +586,29 @@ const updateBatch = async (req: Request, res: Response) => {
       }
 
       updates.pricePerKg = body.pricePerKg;
+    }
+
+    if (body.minOrderKg !== undefined) {
+      if (body.minOrderKg !== MIN_ORDER_KG) {
+        return res.status(400).send({
+          success: false,
+          message: `minOrderKg must be ${MIN_ORDER_KG}.`,
+        });
+      }
+
+      updates.minOrderKg = MIN_ORDER_KG;
+    }
+
+    if (body.deliveryCharge !== undefined) {
+      if (!isNonNegativeFiniteNumber(body.deliveryCharge)) {
+        return res.status(400).send({
+          success: false,
+          message:
+            "deliveryCharge must be zero or a positive number.",
+        });
+      }
+
+      updates.deliveryCharge = body.deliveryCharge;
     }
 
     if (body.harvestDate !== undefined) {
@@ -487,6 +646,8 @@ const updateBatch = async (req: Request, res: Response) => {
       data: batch,
     });
   } catch (error) {
+    console.error("Update batch error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to update batch",
@@ -557,6 +718,8 @@ const updateBatchStatus = async (req: Request, res: Response) => {
       data: batch,
     });
   } catch (error) {
+    console.error("Update batch status error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to update batch status",
@@ -662,6 +825,8 @@ const getBatchOrders = async (req: Request, res: Response) => {
       },
     });
   } catch (error) {
+    console.error("Get batch orders error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to fetch batch orders",
@@ -722,6 +887,8 @@ const deleteBatch = async (req: Request, res: Response) => {
       data: batch,
     });
   } catch (error) {
+    console.error("Delete batch error:", error);
+
     return res.status(500).send({
       success: false,
       message: "Failed to delete batch",

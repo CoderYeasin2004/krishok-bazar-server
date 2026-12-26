@@ -1,3 +1,4 @@
+
 import { ObjectId } from "mongodb";
 import { db } from "../../config/db.ts";
 import type { CropCategory } from "../crop/crop.model.ts";
@@ -34,9 +35,12 @@ export interface Batch {
   operatorName: string;
   operatorEmail: string;
   farmName: string;
+  district: string;
   totalKg: number;
   availableKg: number;
   pricePerKg: number;
+  minOrderKg: number;
+  deliveryCharge: number;
   harvestDate: Date;
   status: BatchStatus;
   createdAt: Date;
