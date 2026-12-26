@@ -15,7 +15,7 @@ router.use('/operator', operatorRouter);
 router.use('/orders', orderRouter);
 router.use('/admin', adminOrderRouter);
 router.use('/payments', paymentRouter);
-router.use('/users', userRouter);
+router.use('/ai', aiRouter);
 
 
 
