@@ -43,7 +43,7 @@ export const generateHarvestAssistantReply = async (message: string) => {
   }));
 
   const ai = new GoogleGenAI({ apiKey });
-  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
   const response = await ai.models.generateContent({
     model,
     contents: `User message: ${message}\n\nAvailable batches (JSON):\n${JSON.stringify(context)}`,

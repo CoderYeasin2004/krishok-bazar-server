@@ -17,6 +17,7 @@ const chat = async (req: Request, res: Response) => {
       data: { answer },
     });
   } catch (error) {
+    console.error("AI chat error:", error);
     return res.status(500).send({
       success: false,
       message: "Failed to generate assistant response.",
