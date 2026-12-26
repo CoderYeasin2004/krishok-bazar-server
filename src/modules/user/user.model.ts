@@ -18,6 +18,7 @@ export interface User {
   address?: string;
   farmName?: string;
   isVerified: boolean;
+  isActive?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }

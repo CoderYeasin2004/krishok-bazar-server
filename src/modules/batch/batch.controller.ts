@@ -907,3 +907,30 @@ export {
   getBatchOrders,
   deleteBatch,
 };
+
+const getAdminBatches = async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
+    const status = req.query.status as any;
+    if (status && !BATCH_STATUSES.includes(status)) {
+      return res.status(400).send({ success: false, message: "Invalid status" });
+    }
+    const result = await batchService.getAdminBatches(page, limit, status);
+    return res.status(200).send({
+      success: true,
+      data: {
+        batches: result.batches,
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+        totalPages: result.totalPages,
+      },
+    });
+  } catch (error) {
+    console.error("Get admin batches error:", error);
+    return res.status(500).send({ success: false, message: "Failed to fetch batches" });
+  }
+};
+
+export { getAdminBatches };

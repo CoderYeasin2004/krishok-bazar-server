@@ -100,6 +100,11 @@ const authenticate = async (
     return null;
   }
 
+  if ((user as any).isActive === false) {
+    sendUnauthorized(res, "Account is inactive.");
+    return null;
+  }
+
   req.user = user;
   return user;
 };

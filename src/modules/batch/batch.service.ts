@@ -683,6 +683,28 @@ export const hasConfirmedOrders = async (
   return count > 0;
 };
 
+export interface AdminBatchesResult {
+  batches: (WithId<Batch> & { soldKg: number })[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export const getAdminBatches = async (
+  page: number,
+  limit: number,
+  status?: BatchStatus
+): Promise<AdminBatchesResult> => {
+  const filter: any = status ? { status } : {};
+  const skip = (page - 1) * limit;
+  const [raw, total] = await Promise.all([
+    batchCollection.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).toArray(),
+    batchCollection.countDocuments(filter),
+  ]);
+  const batches = raw.map((b) => ({ ...b, title: b.cropName, soldKg: Math.max(0, b.totalKg - b.availableKg) }));
+  return { batches, total, page, limit, totalPages: Math.ceil(total / limit) };
+};
 export const deleteBatch = async (id: ObjectId): Promise<boolean> => {
   const result = await batchCollection.deleteOne({ _id: id });
 

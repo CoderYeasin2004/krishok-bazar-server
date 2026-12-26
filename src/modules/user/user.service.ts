@@ -26,8 +26,13 @@ export const listUsers = async (options: {
   page: number;
   limit: number;
   role?: UserRole;
+  search?: string;
 }): Promise<{ users: Record<string, unknown>[]; total: number }> => {
   const filter: Filter<User> = options.role ? { role: options.role } : {};
+  if (options.search) {
+    const regex = { $regex: options.search, $options: "i" };
+    filter.$or = [{ name: regex }, { email: regex }];
+  }
   const skip = (options.page - 1) * options.limit;
 
   const [users, total] = await Promise.all([
@@ -101,5 +106,79 @@ export const updateUserRole = async (
     { returnDocument: "after", projection: USER_PROJECTION }
   );
 
+  return updated ? toPublicUser(updated) : null;
+};
+
+export interface UpdateProfileInput {
+  name?: string;
+  phone?: string;
+  district?: string;
+  address?: string;
+  farmName?: string;
+  imageBuffer?: Buffer;
+  imageMimeType?: string;
+}
+
+export const updateUserProfile = async (
+  id: string,
+  input: UpdateProfileInput
+): Promise<Record<string, unknown> | null> => {
+  const filter = buildIdFilter(id);
+  const existing = await userCollection.findOne(filter, {
+    projection: { _id: 1, role: 1 },
+  });
+  if (!existing) return null;
+
+  const update: Record<string, unknown> = { updatedAt: new Date() };
+  if (input.name !== undefined) update.name = input.name;
+  if (input.phone !== undefined) update.phone = input.phone;
+  if (input.district !== undefined) update.district = input.district;
+  if (input.address !== undefined) update.address = input.address;
+  if (input.farmName !== undefined && existing.role === "operator") {
+    update.farmName = input.farmName;
+  }
+
+  if (input.imageBuffer && input.imageMimeType) {
+    const key = process.env.IMG_BB_KEY;
+    if (!key) {
+      throw new Error("IMG_BB_KEY is not configured");
+    }
+    const form = new FormData();
+    form.append("key", key);
+    form.append("image", input.imageBuffer.toString("base64"));
+    const response = await fetch("https://api.imgbb.com/1/upload", {
+      method: "POST",
+      body: form,
+    });
+    const json = (await response.json()) as {
+      success?: boolean;
+      data?: { url?: string };
+    };
+    if (!response.ok || !json.success || !json.data?.url) {
+      throw new Error("Image upload failed");
+    }
+    update.image = json.data.url;
+  }
+
+  const updated = await userCollection.findOneAndUpdate(
+    filter,
+    { $set: update },
+    { returnDocument: "after", projection: USER_PROJECTION }
+  );
+  return updated ? toPublicUser(updated) : null;
+};
+export const updateUserStatus = async (
+  id: string,
+  isActive: boolean
+): Promise<Record<string, unknown> | null> => {
+  const filter = buildIdFilter(id);
+  const existing = await userCollection.findOne(filter, { projection: { _id: 1, role: 1 } });
+  if (!existing) return null;
+  if (existing.role === "admin") return null; // prevent modifying admin status
+  const updated = await userCollection.findOneAndUpdate(
+    filter,
+    { $set: { isActive, updatedAt: new Date() } },
+    { returnDocument: "after", projection: USER_PROJECTION }
+  );
   return updated ? toPublicUser(updated) : null;
 };

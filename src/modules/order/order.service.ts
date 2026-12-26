@@ -2,11 +2,14 @@
 import { ObjectId, type ClientSession } from "mongodb";
 import { client } from "../../config/db.ts";
 import { batchCollection } from "../batch/batch.model.ts";
+import { cropCollection } from "../crop/crop.model.ts";
+import { userCollection } from "../user/user.model.ts";
 import { paymentCollection } from "../payment/payment.model.ts";
 import {
   orderCollection,
   type Order,
   type NewOrder,
+  type OrderStatus,
 } from "./order.model.ts";
 
 export interface PaymentProcessResult {
@@ -452,9 +455,91 @@ export const markPaymentFailed = async (
   }
 };
 
-export const findMyPayments = async (buyerEmail: string) => {
-  return paymentCollection
-    .find({ buyerEmail })
-    .sort({ createdAt: -1 })
-    .toArray();
+export const findMyPayments = async (buyerEmail: string) =>
+  paymentCollection.find({ buyerEmail }).sort({ createdAt: -1 }).toArray();
+
+export const listAdminOrders = async (
+  page: number,
+  limit: number,
+  status?: OrderStatus
+) => {
+  const filter: any = status ? { status } : {};
+  const skip = (page - 1) * limit;
+  const [orders, total] = await Promise.all([
+    orderCollection.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).toArray(),
+    orderCollection.countDocuments(filter),
+  ]);
+  return { orders, total, page, limit, totalPages: Math.ceil(total / limit) };
+};
+
+export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
+  pending: [],
+  confirmed: ["dispatched", "cancelled"],
+  dispatched: ["delivered", "cancelled"],
+  delivered: [],
+  failed: [],
+  cancelled: [],
+};
+
+export const updateOrderStatusAdmin = async (id: ObjectId | string, newStatus: OrderStatus) => {
+  const order = await findOrderById(id);
+  if (!order) return { status: "not_found" as const };
+  if (!ORDER_STATUS_TRANSITIONS[order.status].includes(newStatus))
+    return { status: "invalid_transition" as const, order };
+
+  if (newStatus === "confirmed" && order.paymentStatus !== "paid")
+    return { status: "payment_required" as const, order };
+
+  const update: any = { status: newStatus, updatedAt: new Date() };
+  if (newStatus === "cancelled" && order.paymentStatus === "paid") update.paymentStatus = "refund_pending";
+
+  const updated = await orderCollection.findOneAndUpdate({ _id: order._id }, { $set: update }, { returnDocument: "after" });
+  return { status: "updated" as const, order: updated };
+};
+
+export const getAdminStats = async () => {
+  const [totalUsers, totalOperators, pendingOperators, verifiedOperators, totalCrops, totalBatches, totalOrders] = await Promise.all([
+    userCollection.countDocuments({ role: "user" }),
+    userCollection.countDocuments({ role: "operator" }),
+    userCollection.countDocuments({ role: "operator", isVerified: { $ne: true } }),
+    userCollection.countDocuments({ role: "operator", isVerified: true }),
+    cropCollection.countDocuments({}),
+    batchCollection.countDocuments({}),
+    orderCollection.countDocuments({}),
+  ]);
+
+  const [revenueAgg] = await paymentCollection.aggregate<{ totalRevenue: number }>([
+    { $match: { status: "VALID" } },
+    { $group: { _id: null, totalRevenue: { $sum: { $ifNull: ["$amount", 0] } } } },
+  ]).toArray();
+
+  const revenueByCategory = await paymentCollection.aggregate<{ category: string; revenue: number }>([
+    { $match: { status: "VALID" } },
+    {
+      $lookup: {
+        from: "batches",
+        let: { bid: "$batchId" },
+        pipeline: [
+          { $match: { $expr: { $or: [{ $eq: ["$_id", "$$bid"] }, { $eq: [{ $toString: "$_id" }, "$$bid"] }] } } },
+          { $project: { category: 1 } },
+        ],
+        as: "batch",
+      },
+    },
+    { $unwind: { path: "$batch", preserveNullAndEmptyArrays: true } },
+    { $group: { _id: { $ifNull: ["$batch.category", "Unknown"] }, revenue: { $sum: { $ifNull: ["$amount", 0] } } } },
+    { $project: { _id: 0, category: "$_id", revenue: 1 } },
+  ]).toArray();
+
+  return {
+    totalUsers,
+    totalOperators,
+    pendingOperators,
+    verifiedOperators,
+    totalCrops,
+    totalBatches,
+    totalOrders,
+    totalRevenue: revenueAgg?.totalRevenue ?? 0,
+    revenueByCategory,
+  };
 };

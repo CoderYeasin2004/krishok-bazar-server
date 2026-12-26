@@ -516,3 +516,49 @@ export const getMyPayments = async (
     });
   }
 };
+
+export const getAdminOrders = async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+    const status = req.query.status as any;
+    const validStatuses = ["pending", "confirmed", "dispatched", "delivered", "failed", "cancelled"];
+    if (status && !validStatuses.includes(status))
+      return res.status(400).send({ success: false, message: "Invalid status" });
+    const result = await orderService.listAdminOrders(page, limit, status);
+    return res.status(200).send({ success: true, data: result.orders, meta: { page, limit, total: result.total, totalPages: result.totalPages } });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).send({ success: false, message: "Failed to fetch orders" });
+  }
+};
+
+export const updateAdminOrderStatus = async (req: Request, res: Response) => {
+  try {
+    let id: ObjectId;
+    try { id = new ObjectId(String(req.params.id)); } catch { return res.status(400).send({ success: false, message: "Invalid order id" }); }
+    const newStatus = req.body?.status;
+    const validStatuses = ["pending", "confirmed", "dispatched", "delivered", "failed", "cancelled"];
+    if (!validStatuses.includes(newStatus))
+      return res.status(400).send({ success: false, message: "Invalid status" });
+
+    const result = await orderService.updateOrderStatusAdmin(id, newStatus);
+    if (result.status === "not_found") return res.status(404).send({ success: false, message: "Order not found" });
+    if (result.status === "invalid_transition") return res.status(400).send({ success: false, message: "Invalid status transition" });
+    if (result.status === "payment_required") return res.status(400).send({ success: false, message: "Order must be paid before confirmation" });
+    return res.status(200).send({ success: true, data: result.order });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).send({ success: false, message: "Failed to update order status" });
+  }
+};
+
+export const getAdminStats = async (_req: Request, res: Response) => {
+  try {
+    const stats = await orderService.getAdminStats();
+    return res.status(200).send({ success: true, data: stats });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).send({ success: false, message: "Failed to fetch admin stats" });
+  }
+};
