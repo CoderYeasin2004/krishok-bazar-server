@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
 import { client, db } from "./db.js";
+import { getFrontendOrigins } from "./frontendOrigins.ts";
 
 export const auth = betterAuth({
   database: mongodbAdapter(db, { client }),
@@ -10,7 +11,7 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: process.env.BETTER_AUTH_URL,
 
-  trustedOrigins: ["http://localhost:3000"],
+  trustedOrigins: getFrontendOrigins(),
 
   user: {
     modelName: "users",

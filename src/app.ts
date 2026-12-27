@@ -3,13 +3,14 @@ import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 
 import { auth } from "./config/auth.ts";
+import { getFrontendOrigins } from "./config/frontendOrigins.ts";
 import router from "./routes/index.ts";
 
 const app: Express = express();
 
 app.use(
   cors({
-    origin: "http://localhost:3000",
+    origin: getFrontendOrigins(),
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
