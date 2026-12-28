@@ -363,7 +363,7 @@ export const findPublicBatches = async (
             totalKg: 1,
             availableKg: 1,
             pricePerKg: 1,
-            minOrderKg: { $ifNull: ["$minOrderKg", 10] },
+            minOrderKg: { $ifNull: ["$minOrderKg", 0] },
             deliveryCharge: { $ifNull: ["$deliveryCharge", 0] },
             harvestDate: 1,
             status: 1,

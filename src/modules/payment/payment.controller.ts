@@ -23,6 +23,7 @@ const getAdminPaymentsController = async (req: Request, res: Response) => {
       data: result.payments,
       meta: { page, limit, total: result.total, totalPages: result.totalPages },
       summary: result.summary,
+      totalValidRevenue: result.summary.totalValidRevenue,
     });
   } catch (e) {
     console.error(e);

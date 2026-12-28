@@ -18,8 +18,6 @@ type AuthenticatedRequest = Request & {
   };
 };
 
-const MIN_ORDER_KG = 10;
-
 const parseObjectId = (rawId: unknown): ObjectId | null => {
   const id = String(rawId ?? "").trim();
 
@@ -29,6 +27,9 @@ const parseObjectId = (rawId: unknown): ObjectId | null => {
 
   return new ObjectId(id);
 };
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0;
 
 const getAuthenticatedUserId = (req: Request): string | null => {
   const authReq = req as AuthenticatedRequest;
@@ -52,9 +53,6 @@ const getAuthenticatedUserId = (req: Request): string | null => {
 
   return id.length > 0 ? id : null;
 };
-
-const isNonEmptyString = (value: unknown): value is string =>
-  typeof value === "string" && value.trim().length > 0;
 
 const isPositiveFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -189,13 +187,10 @@ const createBatch = async (req: Request, res: Response) => {
       });
     }
 
-    if (
-      body.minOrderKg !== undefined &&
-      body.minOrderKg !== MIN_ORDER_KG
-    ) {
+    if (!isPositiveFiniteNumber(body.minOrderKg)) {
       return res.status(400).send({
         success: false,
-        message: `minOrderKg must be ${MIN_ORDER_KG}.`,
+        message: "minOrderKg is required and must be a positive number.",
       });
     }
 
@@ -244,7 +239,7 @@ const createBatch = async (req: Request, res: Response) => {
       totalKg: body.totalKg,
       availableKg: body.totalKg,
       pricePerKg: body.pricePerKg,
-      minOrderKg: MIN_ORDER_KG,
+      minOrderKg: body.minOrderKg,
       deliveryCharge: body.deliveryCharge,
       harvestDate,
       status: "open",
@@ -589,14 +584,14 @@ const updateBatch = async (req: Request, res: Response) => {
     }
 
     if (body.minOrderKg !== undefined) {
-      if (body.minOrderKg !== MIN_ORDER_KG) {
+      if (!isPositiveFiniteNumber(body.minOrderKg)) {
         return res.status(400).send({
           success: false,
-          message: `minOrderKg must be ${MIN_ORDER_KG}.`,
+          message: "minOrderKg must be a positive number.",
         });
       }
 
-      updates.minOrderKg = MIN_ORDER_KG;
+      updates.minOrderKg = body.minOrderKg;
     }
 
     if (body.deliveryCharge !== undefined) {
