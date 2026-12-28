@@ -2,6 +2,7 @@
 import type { Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
+// @ts-ignore
 import SSLCommerzPayment from "sslcommerz-lts";
 import { batchCollection } from "../batch/batch.model.ts";
 import { userCollection } from "../user/user.model.ts";

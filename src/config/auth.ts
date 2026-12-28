@@ -13,6 +13,13 @@ export const auth = betterAuth({
 
   trustedOrigins: getFrontendOrigins(),
 
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure: process.env.NODE_ENV === "production",
+    },
+  },
+
   user: {
     modelName: "users",
 

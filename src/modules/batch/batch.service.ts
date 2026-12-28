@@ -73,6 +73,7 @@ export const PUBLIC_BATCH_SORTS = [
   "price-asc",
   "price-desc",
   "date-asc",
+  "date-desc",
 ] as const;
 
 export type PublicBatchSort = (typeof PUBLIC_BATCH_SORTS)[number];
@@ -178,6 +179,8 @@ const getPublicBatchSortStage = (
       return { pricePerKg: -1, createdAt: -1, _id: 1 };
     case "date-asc":
       return { harvestDate: 1, createdAt: -1, _id: 1 };
+    case "date-desc":
+      return { createdAt: -1, _id: 1 };
     default:
       return { createdAt: -1, _id: 1 };
   }

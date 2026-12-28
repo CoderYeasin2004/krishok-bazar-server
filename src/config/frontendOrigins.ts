@@ -6,7 +6,5 @@ export function getFrontendOrigins(): string[] {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-  return configuredOrigins.length > 0
-    ? configuredOrigins
-    : DEFAULT_FRONTEND_ORIGINS;
+  return Array.from(new Set([...DEFAULT_FRONTEND_ORIGINS, ...configuredOrigins]));
 }
