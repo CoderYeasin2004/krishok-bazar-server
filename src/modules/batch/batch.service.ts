@@ -204,7 +204,6 @@ export const findPublicBatches = async (
 
   const match: Document = {
     status: "open",
-    availableKg: { $gt: 0 },
   };
 
   if (search) {
@@ -407,7 +406,6 @@ export const findPublicBatchById = async (
         $match: {
           _id: id,
           status: "open",
-          availableKg: { $gt: 0 },
         },
       },
       {
